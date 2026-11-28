@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>가수원교회 주보</title>
+<style>
+  :root{ --bg1:#1d2433; --bg2:#0f1420; --ink:#f3efe6; --muted:#a9b0bf; --accent:#e2b866; --paper:#fbf8f1; --btn:#ffffff14; --btnh:#ffffff26; }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{
+    background:radial-gradient(ellipse at 50% 30%, var(--bg1), var(--bg2) 75%);
+    color:var(--ink); font-family:"Pretendard","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;
+    display:flex; flex-direction:column; overflow:hidden; -webkit-tap-highlight-color:transparent;
+  }
+  header{display:flex; align-items:center; gap:10px; flex-wrap:wrap; justify-content:center; padding:10px 16px 6px}
+  h1{font-size:18px; margin:0 8px 0 0; font-weight:700; letter-spacing:-.3px; white-space:nowrap}
+  h1 span{color:var(--accent)}
+  .ctrl{display:flex; align-items:center; gap:6px}
+  button, select{font:inherit; color:var(--ink); background:var(--btn); border:1px solid #ffffff22; border-radius:10px; padding:7px 11px; font-size:14px; cursor:pointer}
+  button:hover:not(:disabled), select:hover{background:var(--btnh)}
+  button:disabled{opacity:.35; cursor:default}
+  select{max-width:240px}
+  select option, select optgroup{color:#111; background:#fff}
+  .stage{flex:1; position:relative; display:flex; align-items:center; justify-content:center; min-height:0; padding:8px 16px}
+  .book{position:relative; perspective:2600px; transition:transform .5s ease}
+  .slot, .leaf{position:absolute; top:0; height:100%}
+  .slot, .face{background-color:var(--paper); background-repeat:no-repeat; background-size:400% 100%; box-shadow:0 14px 28px #0008}
+  .slot.empty{background:none; box-shadow:none}
+  .face{position:absolute; inset:0; backface-visibility:hidden; -webkit-backface-visibility:hidden; box-shadow:none}
+  .face.back{transform:rotateY(180deg)}
+  .leaf{transform-style:preserve-3d; z-index:5; display:none}
+  .leaf.go{transition:transform .85s cubic-bezier(.45,.05,.3,1)}
+  .slot::after, .face::after{content:""; position:absolute; inset:0; pointer-events:none}
+  .spread .slot.left:not(.empty)::after, .face.gl::after{background:linear-gradient(to left, #0000002e, transparent 8%)}
+  .spread .slot.right:not(.empty)::after, .face.gr::after{background:linear-gradient(to right, #0000002e, transparent 8%)}
+  .single .slot.left{display:none}
+  .nav{position:absolute; top:50%; transform:translateY(-50%); z-index:10; width:46px; height:46px; border-radius:50%; font-size:24px; padding:0; background:#0007; border-color:#ffffff33}
+  .nav.prev{left:6px} .nav.next{right:6px}
+  footer{display:flex; justify-content:center; align-items:center; gap:12px; padding:4px 16px 12px; color:var(--muted); font-size:13px; flex-wrap:wrap}
+  footer a{color:var(--muted)}
+  .loading{position:absolute; inset:0; display:flex; align-items:center; justify-content:center; z-index:20; pointer-events:none}
+  .spin{width:34px; height:34px; border:3px solid #ffffff25; border-top-color:var(--accent); border-radius:50%; animation:sp 1s linear infinite}
+  @keyframes sp{to{transform:rotate(360deg)}}
+  .lb{position:fixed; inset:0; background:#000e; z-index:50; display:none; overflow:auto}
+  .lb img{display:block; margin:0 auto; width:100%; max-width:2048px; background:#fff}
+  .lb.big img{width:220%; max-width:none}
+  .lb .bar{position:sticky; top:0; left:0; display:flex; gap:8px; justify-content:flex-end; padding:10px 16px; z-index:2}
+  @media (max-width:700px){ h1{font-size:16px; width:100%; text-align:center; margin:0} .hint{display:none} select{max-width:170px} }
+</style>
+</head>
+<body>
+<header>
+  <h1>가수원교회 <span>주보</span></h1>
+  <div class="ctrl">
+    <button id="newer" title="다음 주 (↑)">◀</button>
+    <select id="pick" aria-label="주보 날짜 선택"></select>
+    <button id="older" title="지난 주 (↓)">▶</button>
+  </div>
+</header>
+
+<div class="stage" id="stage">
+  <button class="nav prev" id="prev" aria-label="앞 페이지">‹</button>
+  <div class="book" id="book">
+    <div class="slot left" id="sl"></div>
+    <div class="slot right" id="sr"></div>
+    <div class="leaf" id="leaf"><div class="face front" id="lf"></div><div class="face back" id="lbk"></div></div>
+  </div>
+  <button class="nav next" id="next" aria-label="다음 페이지">›</button>
+  <div class="loading" id="loading"><div class="spin"></div></div>
+</div>
+
+<footer>
+  <span id="pageinfo"></span>
+  <button id="zoom">🔍 크게 보기</button>
+  <span class="hint">← → 넘기기 · ↑ ↓ 주 이동 · 책 클릭으로도 넘어갑니다</span>
+  <a id="orig" target="_blank" rel="noopener">원문 게시글</a>
+</footer>
+
+<div class="lb" id="lb">
+  <div class="bar"><button id="zoomBtn">확대</button><button id="closeLb">닫기 ✕</button></div>
+  <img id="lbimg" alt="주보 원본">
+</div>
+
+<script src="data.js"></script>
+<script>
+// ── 데이터 정리 ────────────────────────────────────────────
+// 이미지 1장 = 세로로 긴 면 4개. 표지가 든 '바깥면'은 [교회소식, 교회안내, 표지, 예배순서],
+// 나머지 '안쪽면'은 내지 4면. 읽는 순서: 표지 → 예배순서 → 내지 1~4 → 교회소식 → 교회안내
+const idxOf = f => +(f.match(/_(\d+)\.[a-z]+$/i)||[0,0])[1];
+const LIST = RAW.map(([n,d,label,files]) => {
+  const imgs = [...files].sort((a,b)=>idxOf(a)-idxOf(b)).map(f=>BASE+f);
+  let pages;
+  if (SPECIAL.has(n) || imgs.length !== 2) {
+    pages = imgs.flatMap((_,k)=>[0,1,2,3].map(p=>({k,p})));
+  } else {
+    const o = COVER_IN_SECOND.has(n) ? 1 : 0, i = 1-o;
+    pages = [{k:o,p:2},{k:o,p:3},{k:i,p:0},{k:i,p:1},{k:i,p:2},{k:i,p:3},{k:o,p:0},{k:o,p:1}];
+  }
+  return {n, d, label, imgs, pages};
+});
+
+const $ = id => document.getElementById(id);
+const book=$('book'), sl=$('sl'), sr=$('sr'), leaf=$('leaf'), lf=$('lf'), lbk=$('lbk');
+let cur=0, pos=0, aspect=0.5, busy=false, mode='spread';
+
+const W=['일','월','화','수','목','금','토'];
+function fmt(b){ const [y,m,d]=b.d.split('-').map(Number); return `${y}.${String(m).padStart(2,'0')}.${String(d).padStart(2,'0')} (${W[new Date(y,m-1,d).getDay()]})${b.label?' · '+b.label:''}`; }
+
+(function(){ const sel=$('pick'); let grp=null, yr='';
+  LIST.forEach((b,i)=>{ const y=b.d.slice(0,4);
+    if(y!==yr){ grp=document.createElement('optgroup'); grp.label=y+'년'; sel.appendChild(grp); yr=y; }
+    const o=document.createElement('option'); o.value=i; o.textContent=fmt(b); grp.appendChild(o); });
+  sel.onchange=()=>openBulletin(+sel.value); })();
+
+// 펼침면 목록: [왼쪽 쪽, 오른쪽 쪽] (null = 비어 있음). 첫 장은 표지만 오른쪽에.
+function spreads(){ const n=LIST[cur].pages.length, s=[[null,0]];
+  for(let p=1;p<n;p+=2) s.push([p, p+1<n?p+1:null]); return s; }
+function count(){ return mode==='spread' ? spreads().length : LIST[cur].pages.length; }
+
+// el 에 p번째 쪽 그리기
+function paint(el, p){
+  const pg = p==null ? null : LIST[cur].pages[p];
+  el.classList.toggle('empty', !pg);
+  if(!pg){ el.style.backgroundImage='none'; return; }
+  el.style.backgroundImage=`url("${LIST[cur].imgs[pg.k]}")`;
+  el.style.backgroundPosition=`${pg.p*100/3}% 0`;
+}
+function load(src){ return new Promise(r=>{ const g=new Image(); g.referrerPolicy='no-referrer'; g.onload=()=>r(g); g.onerror=()=>r(null); g.src=src; }); }
+
+function layout(){
+  const st=$('stage');
+  mode = (innerWidth < 760 || innerWidth/innerHeight < 1.0) ? 'single' : 'spread';
+  const aw = st.clientWidth-32-(mode==='spread'?110:0), ah = st.clientHeight-16;
+  const ratio = mode==='spread' ? aspect*2 : aspect;
+  let w=aw, h=w/ratio; if(h>ah){ h=ah; w=h*ratio; }
+  book.style.width=w+'px'; book.style.height=h+'px';
+  book.className='book '+mode;
+  const half = mode==='spread' ? 50 : 100;
+  sl.style.left='0'; sl.style.width=half+'%';
+  sr.style.left=(mode==='spread'?50:0)+'%'; sr.style.width=half+'%';
+  leaf.style.width=half+'%';
+}
+// 표지만 / 뒷면만 보일 때 책을 가운데로
+function center(){
+  if(mode!=='spread'){ book.style.transform=''; return; }
+  const [L,R]=spreads()[pos];
+  book.style.transform = L==null ? 'translateX(-25%)' : R==null ? 'translateX(25%)' : '';
+}
+
+function render(){
+  const b=LIST[cur], n=count();
+  if(mode==='spread'){ const [L,R]=spreads()[pos]; paint(sl,L); paint(sr,R); }
+  else paint(sr,pos);
+  center();
+  $('prev').disabled = pos<=0;
+  $('next').disabled = pos>=n-1;
+  const total=b.pages.length;
+  let label;
+  if(mode==='spread'){ const [L,R]=spreads()[pos]; label = L==null ? '표지' : R==null ? `${L+1}쪽` : `${L+1}–${R+1}쪽`; }
+  else label = pos===0 ? '표지' : `${pos+1}쪽`;
+  $('pageinfo').textContent = `${label} / ${total}쪽`;
+  $('newer').disabled = cur<=0; $('older').disabled = cur>=LIST.length-1;
+  $('pick').value=cur; $('orig').href=POST+b.n;
+}
+
+async function openBulletin(i, atEnd){
+  if(i<0||i>=LIST.length||busy) return;
+  cur=i; $('loading').style.display='flex';
+  const imgs = await Promise.all(LIST[cur].imgs.map(load));
+  const g = imgs.find(Boolean);
+  if(g) aspect = (g.naturalWidth/4)/g.naturalHeight;
+  layout(); pos = atEnd ? count()-1 : 0; render();
+  $('loading').style.display='none';
+  history.replaceState(null,'','#'+LIST[cur].n);
+  [cur-1,cur+1].forEach(j=>LIST[j]&&LIST[j].imgs.forEach(s=>load(s)));
+}
+
+function animate(from, to, done){
+  leaf.classList.remove('go'); leaf.style.display='block';
+  leaf.style.transform=`rotateY(${from}deg)`; void leaf.offsetWidth;
+  leaf.classList.add('go'); leaf.style.transform=`rotateY(${to}deg)`;
+  let fin=false; const end=()=>{ if(fin) return; fin=true; leaf.removeEventListener('transitionend',end);
+    done(); leaf.classList.remove('go'); leaf.style.display='none'; busy=false; };
+  leaf.addEventListener('transitionend',end); setTimeout(end,1100);
+}
+function gutter(front, back){ lf.className='face front '+front; lbk.className='face back '+back; }
+
+function next(){
+  if(busy) return; if(pos>=count()-1) return; busy=true;
+  if(mode==='spread'){
+    const S=spreads(), [,R]=S[pos], [L2,R2]=S[pos+1];
+    leaf.style.left='50%'; leaf.style.transformOrigin='0 50%'; gutter('gr','gl');
+    paint(lf,R); paint(lbk,L2); paint(sr,R2);
+    pos++; center();
+    animate(0,-180,render);
+  } else {
+    leaf.style.left='0'; leaf.style.transformOrigin='0 50%'; gutter('','');
+    paint(lf,pos); paint(lbk,null); lbk.classList.remove('empty');
+    pos++; paint(sr,pos);
+    animate(0,-180,render);
+  }
+}
+function prev(){
+  if(busy) return; if(pos<=0) return; busy=true;
+  if(mode==='spread'){
+    const S=spreads(), [L]=S[pos], [L0,R0]=S[pos-1];
+    leaf.style.left='0'; leaf.style.transformOrigin='100% 50%'; gutter('gl','gr');
+    paint(lf,L); paint(lbk,R0); paint(sl,L0);
+    pos--; center();
+    animate(0,180,render);
+  } else {
+    leaf.style.left='0'; leaf.style.transformOrigin='0 50%'; gutter('','');
+    pos--; paint(lf,pos); paint(lbk,null);
+    animate(-180,0,render);
+  }
+}
+
+$('next').onclick=next; $('prev').onclick=prev;
+$('newer').onclick=()=>openBulletin(cur-1);
+$('older').onclick=()=>openBulletin(cur+1);
+
+addEventListener('keydown',e=>{
+  if($('lb').style.display==='block'){ if(e.key==='Escape') closeLb(); return; }
+  if(e.target.tagName==='SELECT') return;
+  if(e.key==='ArrowRight'||e.key===' '){ e.preventDefault(); next(); }
+  else if(e.key==='ArrowLeft'){ e.preventDefault(); prev(); }
+  else if(e.key==='ArrowUp'){ e.preventDefault(); openBulletin(cur-1); }
+  else if(e.key==='ArrowDown'){ e.preventDefault(); openBulletin(cur+1); }
+});
+
+// 스와이프 / 클릭
+let tx=null, ty=null, swiped=false;
+book.addEventListener('touchstart',e=>{ tx=e.touches[0].clientX; ty=e.touches[0].clientY; swiped=false; },{passive:true});
+book.addEventListener('touchend',e=>{ if(tx===null) return; const dx=e.changedTouches[0].clientX-tx, dy=e.changedTouches[0].clientY-ty; tx=null;
+  if(Math.abs(dx)>40 && Math.abs(dx)>Math.abs(dy)){ swiped=true; (dx<0?next:prev)(); } });
+book.addEventListener('click',e=>{ if(swiped){ swiped=false; return; }
+  const r=book.getBoundingClientRect(); (e.clientX-r.left > r.width/2 ? next : prev)(); });
+
+// 크게 보기: 지금 보이는 쪽이 들어 있는 원본 이미지 전체
+function openLb(){
+  const p = mode==='spread' ? (spreads()[pos][1] ?? spreads()[pos][0]) : pos;
+  const pg = LIST[cur].pages[p], lb=$('lb'), im=$('lbimg');
+  im.src = LIST[cur].imgs[pg.k];
+  lb.style.display='block'; lb.scrollTo(0,0);
+  if(mode==='single'){ // 휴대폰: 지금 쪽을 화면 폭에 맞춰 크게
+    lb.classList.add('big'); $('zoomBtn').textContent='전체 보기';
+    im.style.width='400%';
+    const go=()=>lb.scrollTo(im.clientWidth*pg.p/4, 0);
+    im.complete ? go() : (im.onload=go);
+  } else { lb.classList.remove('big'); im.style.width=''; $('zoomBtn').textContent='확대'; }
+}
+function closeLb(){ $('lb').style.display='none'; }
+$('zoom').onclick=openLb;
+$('closeLb').onclick=closeLb;
+$('zoomBtn').onclick=()=>{ const big=$('lb').classList.toggle('big'); $('lbimg').style.width='';
+  $('zoomBtn').textContent = big ? '화면 맞춤' : '확대'; };
+$('lbimg').onclick=closeLb;
+
+addEventListener('resize',()=>{ if(busy) return; const old=mode; layout();
+  if(old!==mode) pos = mode==='single' ? Math.max(0, pos*2-1) : Math.ceil(pos/2);
+  if(pos>count()-1) pos=count()-1;
+  render(); });
+
+const fromHash=()=>{ const h=+location.hash.slice(1); const i=LIST.findIndex(b=>b.n===h); return i>=0?i:0; };
+addEventListener('hashchange',()=>{ const i=fromHash(); if(i!==cur) openBulletin(i); });
+openBulletin(fromHash());
+</script>
+</body>
+</html>
